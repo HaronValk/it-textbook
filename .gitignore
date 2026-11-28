@@ -6,6 +6,9 @@
 # собирается автоматически (build_site.py и mkdocs)
 docs/
 site/
+audit/
+textbook-reviewer/
+
 mkdocs.yml
 
 # мусор
