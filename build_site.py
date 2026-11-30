@@ -89,18 +89,23 @@ markdown_extensions:
 """
 
 
+NESTED_ITEM_RE = re.compile(r"^ {3}(?:[-*+]|\d+[.)]) ")
 CJK_RE = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]")
 
 
 def fix_nested_fences(text: str) -> str:
-    """Блоки кода внутри нумерованных шагов: если строки внутри блока (например, here-string
-    PowerShell) начинаются с нулевой колонки, MkDocs ломает список и блок. Выравниваем отступ."""
+    """Чиним вёрстку внутри нумерованных шагов: (1) строки блока кода (например, here-string
+    PowerShell) с нулевой колонки ломали список и блок; (2) вложенные маркированные списки с
+    отступом в 3 пробела превращались в отдельные шаги и сбивали нумерацию."""
     out, fence_indent = [], None
     for line in text.split("\n"):
         stripped = line.lstrip(" ")
         if fence_indent is None:
             if stripped.startswith("```"):
                 fence_indent = len(line) - len(stripped)
+            elif NESTED_ITEM_RE.match(line):
+                # вложенный список под шагом: Python-Markdown требует 4 пробела, модели ставят 3
+                line = " " + line
             out.append(line)
         elif stripped.startswith("```"):
             out.append(" " * fence_indent + stripped if fence_indent else line)
@@ -176,6 +181,18 @@ def main():
     docs.mkdir(parents=True, exist_ok=True)
     tracks, warnings = [], []
 
+    # ИИ-ассистент: файлы лежат рядом со скриптом, копируются в docs/assets
+    here = Path(__file__).resolve().parent
+    assets = docs / "assets"
+    assets.mkdir(parents=True, exist_ok=True)
+    extra = []
+    for name, kind in (("assistant.css", "extra_css"), ("assistant.js", "extra_javascript")):
+        if (here / name).exists():
+            shutil.copyfile(here / name, assets / name)
+            extra.append((kind, f"assets/{name}"))
+    if (here / "stand.md").exists():
+        shutil.copyfile(here / "stand.md", assets / "stand.txt")  # .txt, иначе MkDocs сделает из него страницу
+
     for d in track_dirs:
         title, modules = parse_track_index(d / "index.md")
         title = title or d.name
@@ -237,7 +254,12 @@ def main():
             for label, fn in items:
                 nav.append(f"          - {q(label)}: {t['dir']}/{fn}")
 
-    config = MKDOCS_HEAD.format(site_name=q(args.site_name)) + "\n" + "\n".join(nav) + "\n"
+    extra_yml = ""
+    for kind in ("extra_css", "extra_javascript"):
+        items = [path for k, path in extra if k == kind]
+        if items:
+            extra_yml += f"\n{kind}:\n" + "".join(f"  - {i}\n" for i in items)
+    config = MKDOCS_HEAD.format(site_name=q(args.site_name)) + extra_yml + "\n" + "\n".join(nav) + "\n"
     Path(args.config).write_text(config, encoding="utf-8")
 
     if warnings:
